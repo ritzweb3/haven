@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Haven – a gentle space to talk</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f6f4ef;--card:#fff;--ink:#23302c;--mute:#6b7a74;--acc:#3f7d6b;--me:#3f7d6b;--meink:#fff;--line:#e2ded3;--bad:#c0504d;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root:not([data-theme="light"]){}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14191a;--card:#1d2425;--ink:#e6ece9;--mute:#93a39c;--acc:#6fb8a1;--me:#2f6b59;--line:#2c3636;--bad:#e07b78;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14191a;--card:#1d2425;--ink:#e6ece9;--mute:#93a39c;--acc:#6fb8a1;--me:#2f6b59;--line:#2c3636;--bad:#e07b78;color-scheme:dark}
+html,body{height:100%;margin:0;background:var(--bg)}
+body{color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;max-width:720px;margin:0 auto}
+header{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+h1{font-size:19px;margin:0}
+header p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot{background:var(--card);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
+.me{background:var(--me);color:var(--meink);align-self:flex-end;border-bottom-right-radius:4px}
+.alert{border-color:var(--bad);border-width:2px}
+.typing{color:var(--mute)}
+.card{width:85%}
+.card p{margin:0 0 8px}
+.btn{font:inherit;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--acc)}
+.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.btn.bad{border-color:var(--bad);color:var(--bad)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 16px}
+.chip{flex:none;font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.chip:hover{border-color:var(--acc)}
+form{display:flex;gap:8px;padding:8px 16px 14px}
+.in{flex:1;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%;margin-bottom:8px}
+form .in{margin:0}
+textarea.in{min-height:110px;resize:vertical}
+.orb{width:140px;height:140px;border-radius:50%;background:var(--acc);opacity:.8;margin:12px auto;transform:scale(.6);transition:transform 4s ease-in-out}
+.lbl{text-align:center;color:var(--mute);margin-bottom:10px}
+.nums{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.row{display:flex;gap:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Haven</h1>
+  <p>A gentle space to talk. Not a therapist or crisis service. Everything stays in your browser.</p>
+</header>
+<div id="log" aria-live="polite"></div>
+<div class="chips" id="chips"></div>
+<form id="f" autocomplete="off">
+  <input class="in" id="t" placeholder="How are you feeling?" aria-label="Your message">
+  <button class="btn pri" type="submit">Send</button>
+</form>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), log=$("#log");
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const used=new Set();
+function pick(a){const f=a.filter(x=>!used.has(x));const c=(f.length?f:a)[Math.floor(Math.random()*(f.length||a.length))];used.add(c);if(used.size>40)used.clear();return c}
+function add(who,text,cls){const d=document.createElement("div");d.className="m "+who+(cls?" "+cls:"");d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+function card(){const d=document.createElement("div");d.className="m bot card";log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+async function bot(t,cls){const ty=add("bot","…","typing");await sleep(350+Math.min(t.length*8,900));ty.remove();return add("bot",t,cls)}
+
+/* ---------- Safety ---------- */
+const CRISIS=/\bkill(ing)? myself\b|\bend(ing)? my (own )?life\b|\bsuicid(e|al)\b|\bwant(ed)? to die\b|\bwish i (was|were) dead\b|\b(don't|do not) want to (live|be alive|be here)\b|\bbetter off dead\b|\bhurt(ing)? myself\b|\bself[- ]?harm\b|\bend it all\b|\bno reason to live\b|\bcan't go on\b|\btake my own life\b/i;
+/* Edit RESOURCES for your country. Numbers vary by place, so Haven links a directory. */
+const RESOURCES="If you might act on these thoughts, or you are in danger right now, call your local emergency number immediately (for example 112, 911 or 999).\nTo find a crisis line in your country: https://findahelpline.com\nIf you can, tell someone near you – a friend, family member or neighbour – that you are not okay and ask them to stay with you.";
+const CRISIS_MSG="I’m really glad you told me. What you’re feeling matters, and you deserve support from a real person right now, not only from a program.\n\n"+RESOURCES+"\n\nI’m a program, so I can’t keep you safe the way a person can. I’m still here with you, though. Are you safe right now?";
+
+/* ---------- Emotion engine ---------- */
+const E={
+anxious:{w:["anxious","anxiety","worried","worry","nervous","panic","scared","afraid","fear","on edge","uneasy","dread"],v:["That sounds really uncomfortable. Anxiety can make everything feel urgent and loud.","Feeling on edge is exhausting. Your mind is trying to protect you, even if it overshoots."],q:["What is the thought that keeps coming back the most?","Where do you feel it in your body right now?"],t:"If your body feels tense, tap Breathe and we can slow things down together."},
+sad:{w:["sad","down","depressed","unhappy","crying","cry","cried","heartbroken","grief","miserable","hopeless","empty","hurt"],v:["I’m sorry you’re hurting. It makes sense to feel this way, and you don’t have to hide it here.","That sounds heavy. Sadness often shows up because something mattered to you."],q:["Do you want to tell me what’s been weighing on you?","Did something happen, or has this been building for a while?"],t:"If it helps to get things out of your head, Journal gives you a private place to write."},
+angry:{w:["angry","mad","furious","annoyed","irritated","frustrated","resent","rage","fed up"],v:["Anger is often a sign that something important was crossed. Your feelings are valid.","That sounds frustrating, and it’s okay to be upset about it."],q:["What happened that set this off?","Underneath the anger, is there any hurt or worry too?"],t:"When the heat is high, Breathe can take the edge off before you decide what to do."},
+lonely:{w:["lonely","alone","isolated","no one","nobody","left out","miss","abandoned"],v:["Feeling alone is painful, and I’m glad you said it out loud.","I’m here with you right now. That feeling is real, and it deserves care."],q:["Is there someone you miss, or someone you wish you could talk to?","What would feeling less alone look like for you this week?"],t:"A small step can help: is there one person you could send a short message to today?"},
+stressed:{w:["stressed","stress","pressure","deadline","exam","exams","too much","swamped","burnt out","burnout"],v:["That’s a lot to carry. Of course you feel the pressure.","Stress piles up quietly until it feels like everything at once."],q:["What’s the biggest thing on your plate right now?","If you could take one thing off your list, what would it be?"],t:"Try Ground if your thoughts are racing, or Breathe to reset for a minute."},
+overwhelmed:{w:["overwhelmed","overwhelming","can't cope","cannot cope","drowning","falling apart","breaking down"],v:["When everything piles up, it makes sense that you feel overwhelmed. You’re not weak for feeling this.","That sounds like too much at once. Let’s make it smaller together."],q:["If we named just the single most pressing thing, what would it be?","What’s one thing that’s still okay, even if everything else is hard?"],t:"Ground is good for moments like this. It brings you back to the present, one sense at a time."},
+tired:{w:["tired","exhausted","drained","sleepy","no energy","can't sleep","insomnia","fatigue"],v:["That kind of tiredness is real. Your body and mind are asking for rest.","It sounds like you’ve been running on empty."],q:["Is this more physical tiredness, or emotional exhaustion?","What is one thing you could say no to this week?"],t:"A few slow breaths can help your body settle: tap Breathe."},
+guilty:{w:["guilty","ashamed","shame","regret","my fault","blame myself"],v:["Guilt shows that you care about doing right, but it can be harsh on you.","Thank you for being honest about that. It takes courage."],q:["What would you say to a good friend who felt this way?","Is this guilt about something you did, or about who you think you are?"],t:""},
+numb:{w:["numb","nothing","don't feel","feel nothing","disconnected"],v:["Feeling numb can be your mind’s way of coping when things are too much. It’s more common than people think.","You don’t have to force yourself to feel anything right now."],q:["How long have you felt this way?","Did something happen before the numbness set in?"],t:"Ground can gently bring your attention back into your body and surroundings."},
+happy:{w:["happy","glad","excited","proud","great","good news","relieved","better","hopeful"],v:["I’m really glad to hear that. You deserve good moments.","That’s wonderful. Let yourself enjoy it."],q:["What made today feel better?","Who would you like to share this with?"],t:"If you want to hold on to this feeling, Journal can save it for tougher days."},
+grateful:{w:["grateful","thankful","thank you","thanks","appreciate"],v:["I’m glad this has helped, even a little. You did the hard part by showing up.","That’s kind of you to say. You’re doing something good for yourself right now."],q:["Is there anything else on your mind?","How are you feeling now compared to when we started?"],t:""}
+};
+for(const k in E)E[k].re=new RegExp("\\b(?:"+E[k].w.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")\\b","gi");
+const GV=["I hear you. Thank you for sharing that with me.","That sounds like a lot. I’m here, and I’m listening.","Take your time. There’s no rush here."];
+const GQ=["How has that been affecting you?","What feels most important about this to you?","What are you feeling in this moment?","Can you tell me more?"];
+const SHORT={yes:"Okay. Thank you for telling me. Would you like to say a bit more about it?",yeah:"Okay. Thank you for telling me. Would you like to say a bit more about it?",no:"That’s okay. We can go at your pace. What would feel helpful right now?",idk:"That’s okay, not knowing is fine. What’s one word for how you feel?","i don't know":"That’s okay, not knowing is fine. What’s one word for how you feel?",ok:"I’m here. Is there anything on your mind you’d like to put into words?",okay:"I’m here. Is there anything on your mind you’d like to put into words?",fine:"Sometimes ‘fine’ means a lot of things. If you want to, tell me what’s underneath it."};
+const SW={i:"you","i'm":"you're",im:"you're","i've":"you've","i'll":"you'll","i'd":"you'd",me:"you",my:"your",mine:"yours",myself:"yourself",am:"are",was:"were"};
+function detect(t){let best=null,n=0;for(const k in E){const c=(t.match(E[k].re)||[]).length;if(c>n){n=c;best=k}}return best}
+function phrase(t){const m=t.match(/\bi(?:'m| am| feel| felt| have been feeling)\s+(.{3,70}?)(?:[.!?,;]|\bbecause\b|$)/i);if(!m)return"";const f=m[1].trim().split(/\s+/).map(w=>SW[w.toLowerCase()]||w).join(" ");return /\bfe(el|lt)\b/i.test(m[0])?"I hear that you feel "+f+".":"I hear that you’re "+f+"."}
+let turns=0,lastTool=-9,inCrisis=false;
+function reply(raw){
+  const t=raw.replace(/[’‘]/g,"'");turns++;
+  if(CRISIS.test(t)){inCrisis=true;return{text:CRISIS_MSG,cls:"alert"}}
+  let pre="";const was=inCrisis;
+  if(inCrisis){inCrisis=false;pre="Thank you for staying with me. If things feel unsafe at any point, please reach out to emergency services or someone you trust. I’m here to keep listening. "}
+  const low=t.toLowerCase().replace(/[.!?]+$/,"").trim();
+  if(SHORT[low])return{text:pre+SHORT[low]};
+  if(/^(hi|hello|hey|yo|good (morning|afternoon|evening))\b/.test(low)&&low.split(/\s+/).length<=4)return{text:pre+"Hi, I’m glad you’re here. How are you feeling right now?"};
+  const emo=detect(t),ph=phrase(t),p=[];
+  if(was&&!emo)return{text:pre+"Would you tell me a little more about what’s been going on? I’m listening."};
+  if(ph&&(!emo||Math.random()<.6))p.push(ph);
+  if(emo){const b=E[emo];p.push(pick(b.v),pick(b.q));if(b.t&&turns-lastTool>=4){p.push(b.t);lastTool=turns}}
+  else p.push(pick(GV),pick(GQ));
+  return{text:pre+p.join(" ")};
+}
+
+/* ---------- Tools ---------- */
+async function breathe(){
+  await bot("Let’s do box breathing together: in, hold, out, hold, four counts each, four rounds. Tap Stop any time.");
+  const k=card();k.innerHTML='<div class="orb"></div><div class="lbl"></div><button class="btn">Stop</button>';
+  let stop=false;k.querySelector("button").onclick=()=>stop=true;
+  const orb=k.querySelector(".orb"),lbl=k.querySelector(".lbl");
+  for(let r=1;r<=4&&!stop;r++)for(const [ph,sc] of [["Breathe in",1],["Hold",1],["Breathe out",.6],["Hold",.6]]){
+    if(stop)break;orb.style.transform="scale("+sc+")";
+    for(let n=1;n<=4&&!stop;n++){lbl.textContent="Round "+r+"/4 · "+ph+" · "+n;await sleep(1000)}
+  }
+  k.remove();
+  await bot(stop?"No problem, we can stop there. Whenever you’re ready.":"Nicely done. Notice if your shoulders or jaw have softened even a little. How do you feel now?");
+}
+const GS=[[5,"things you can SEE"],[4,"things you can TOUCH or feel (your seat, your clothes, the floor)"],[3,"things you can HEAR"],[2,"things you can SMELL, or like the smell of"],[1,"thing you can TASTE, or take one slow sip of water"]];
+async function ground(){
+  await bot("This is the 5-4-3-2-1 grounding exercise. It brings your attention back to the present. Type what you notice, or just tap Next.");
+  for(const [n,w] of GS){
+    const k=card();k.innerHTML="<p>Name "+n+" "+w+".</p><input class=\"in\" placeholder=\"Optional\"><button class=\"btn pri\">Next</button>";
+    const i=k.querySelector("input"),b=k.querySelector("button");i.focus();
+    await new Promise(res=>{b.onclick=res;i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();res()}}});
+    i.disabled=b.disabled=true;
+  }
+  await bot("Well done. You’re here, in this moment. Take one slow breath. What do you notice now?");
+}
+async function mood(){
+  await bot("On a scale of 1 (very low) to 10 (very good), how are you feeling right now?");
+  const k=card();k.innerHTML='<div class="nums">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="btn" data-n="'+n+'">'+n+"</button>").join("")+"</div>";
+  k.onclick=e=>{const n=+e.target.dataset.n;if(!n)return;k.onclick=null;
+    const m=store.get("moods",[]);m.push({ts:Date.now(),s:n});store.set("moods",m);
+    k.innerHTML="<p>Logged: "+n+"/10</p>";
+    bot(n<=3?"Thank you for being honest. Low days are hard, and I’m glad you checked in rather than carrying it silently.":n<=6?"Thanks for checking in. Middle-of-the-road days count too.":"That’s good to hear. Thank you for logging it.")};
+}
+async function moods(){
+  const m=store.get("moods",[]).slice(-10);
+  if(!m.length)return bot("No mood entries yet. Tap Mood to log your first one.");
+  await bot("Your last mood check-ins:\n"+m.map(x=>new Date(x.ts).toLocaleString([], {dateStyle:"short",timeStyle:"short"})+"  "+"█".repeat(x.s)+"░".repeat(10-x.s)+" "+x.s).join("\n"));
+}
+async function journal(){
+  await bot("Write whatever you need to. This stays in your browser only.");
+  const k=card();k.innerHTML='<textarea class="in" placeholder="Write here…"></textarea><div class="row"><button class="btn pri" data-a="s">Save</button><button class="btn" data-a="c">Cancel</button></div>';
+  const ta=k.querySelector("textarea");ta.focus();
+  k.onclick=e=>{const a=e.target.dataset.a;if(!a)return;k.onclick=null;
+    const v=ta.value.trim();k.remove();
+    if(a==="s"&&v){const j=store.get("journal",[]);j.push({ts:Date.now(),e:v});store.set("journal",j);bot("Saved. Putting feelings into words is a real act of care for yourself.")}
+    else bot("Nothing saved. The page will be here whenever you want it.")};
+}
+async function history(){
+  const j=store.get("journal",[]).slice(-5);
+  if(!j.length)return bot("Your journal is empty. Tap Journal to write your first entry.");
+  await bot("Your last journal entries:\n\n"+j.map(x=>new Date(x.ts).toLocaleString()+"\n"+x.e).join("\n\n"));
+}
+async function erase(){
+  await bot("This will permanently delete your saved moods and journal from this browser.");
+  const k=card();k.innerHTML='<div class="row"><button class="btn bad" data-a="d">Delete everything</button><button class="btn" data-a="c">Cancel</button></div>';
+  k.onclick=e=>{const a=e.target.dataset.a;if(!a)return;k.onclick=null;k.remove();
+    if(a==="d"){try{localStorage.removeItem("moods");localStorage.removeItem("journal")}catch(x){}bot("All saved data deleted.")}else bot("Okay, nothing was deleted.")};
+}
+const TOOLS={breathe:["Breathe",breathe],ground:["Ground",ground],mood:["Mood",mood],moods:["Mood history",moods],journal:["Journal",journal],history:["Journal history",history],resources:["Resources",()=>bot(RESOURCES)],erase:["Erase data",erase]};
+for(const k in TOOLS){const b=document.createElement("button");b.className="chip";b.type="button";b.textContent=TOOLS[k][0];b.onclick=()=>{add("me",TOOLS[k][0]);TOOLS[k][1]()};$("#chips").appendChild(b)}
+
+/* ---------- Chat ---------- */
+$("#f").addEventListener("submit",async e=>{
+  e.preventDefault();const i=$("#t"),v=i.value.trim();if(!v)return;i.value="";add("me",v);
+  const cmd=v.toLowerCase().replace(/^\//,"");
+  if(v.startsWith("/")&&TOOLS[cmd])return TOOLS[cmd][1]();
+  const r=reply(v);await bot(r.text,r.cls);
+});
+bot("Hello, I’m Haven. I’m here to listen, with no judgement. How are you feeling today?").then(()=>bot("You can talk to me, or use the buttons below for breathing, grounding, mood check-ins and a private journal."));
+</script>
+</body>
+</html>
